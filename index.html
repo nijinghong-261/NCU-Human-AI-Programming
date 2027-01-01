@@ -1,94 +1,84 @@
-<!-- 第5周实验 参数交互版 | 倪菁鸿 5702126020 | 材料科学与工程 261 班 -->
 <!DOCTYPE html>
+<!--
+  第 5 周实验：意图造物与 ReAct 闭环编程实验 —— 最终单文件交互应用
+  实验者：倪菁鸿 | 学号：5702126020 | 专业班级：材料科学与工程 261 班
+  课程：南昌大学《人机协同程序设计》
+  说明：单文件自包含，纯原生 HTML5 Canvas，无外部依赖，双击即可运行。
+        已完成任务二（MVP）、任务三（参数滑块实时交互）、任务四（resetAnimation 作用域自愈修复）。
+-->
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>单摆物理模拟器 (交互控制版) - 人机协同程序设计</title>
+  <title>单摆物理模拟器 · 意图造物与 ReAct 闭环实验</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background-color: #1a1a24;
       color: #e0e6ed;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      overflow: hidden;
+      padding: 16px 12px;
+      overflow-x: hidden;
     }
-    header {
-      margin-bottom: 12px;
-      text-align: center;
-    }
-    h1 {
-      font-size: 1.4rem;
-      font-weight: 600;
-      color: #f0f4f8;
-    }
+    header { margin-bottom: 10px; text-align: center; }
+    h1 { font-size: 1.4rem; font-weight: 600; color: #f0f4f8; letter-spacing: 0.5px; }
     .badge {
       display: inline-block;
-      margin-top: 4px;
-      font-size: 0.75rem;
-      padding: 2px 8px;
-      border-radius: 10px;
-      background: rgba(33, 150, 243, 0.2);
-      color: #64b5f6;
-      border: 1px solid rgba(33, 150, 243, 0.4);
-    }
-    .container {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 16px;
-    }
-    canvas {
-      display: block;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+      margin-top: 5px;
+      font-size: 0.74rem;
+      padding: 3px 10px;
       border-radius: 12px;
-      background: radial-gradient(circle at center, #222232 0%, #15151e 100%);
+      background: rgba(76, 175, 80, 0.16);
+      color: #81c784;
+      border: 1px solid rgba(76, 175, 80, 0.38);
     }
-    /* 毛玻璃控制面板 */
+    .container { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 860px; }
+    .canvas-wrap {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+      background: radial-gradient(circle at center, #222234 0%, #15151e 100%);
+    }
+    canvas { display: block; max-width: 100%; height: auto; }
+    #readout {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      font-size: 0.72rem;
+      line-height: 1.6;
+      color: #90caf9;
+      font-family: "Consolas", "Courier New", monospace;
+      pointer-events: none;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+    }
     .control-panel {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
-      gap: 20px;
-      padding: 12px 24px;
-      background: rgba(30, 30, 42, 0.75);
+      gap: 18px;
+      padding: 12px 22px;
+      background: rgba(30, 30, 42, 0.78);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 12px;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-      max-width: 800px;
       width: 100%;
     }
-    .control-group {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      font-size: 0.82rem;
-    }
-    .control-label {
-      display: flex;
-      justify-content: space-between;
-      color: #90caf9;
-      font-weight: 500;
-    }
-    .val-display {
-      color: #fff;
-      font-family: monospace;
-    }
+    .control-group { display: flex; flex-direction: column; gap: 5px; font-size: 0.82rem; }
+    .control-label { display: flex; justify-content: space-between; gap: 12px; color: #90caf9; font-weight: 500; }
+    .val-display { color: #fff; font-family: "Consolas", "Courier New", monospace; }
     input[type="range"] {
       -webkit-appearance: none;
-      width: 140px;
+      appearance: none;
+      width: 150px;
       height: 6px;
       border-radius: 3px;
       background: #33334d;
@@ -96,22 +86,28 @@
     }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
+      appearance: none;
       width: 16px;
       height: 16px;
       border-radius: 50%;
       background: #00e5ff;
       cursor: pointer;
       box-shadow: 0 0 8px #00e5ff;
-      transition: transform 0.1s ease;
     }
-    input[type="range"]::-webkit-slider-thumb:hover {
-      transform: scale(1.15);
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border: none;
+      border-radius: 50%;
+      background: #00e5ff;
+      cursor: pointer;
+      box-shadow: 0 0 8px #00e5ff;
     }
     .btn-reset {
       background: linear-gradient(135deg, #1e88e5 0%, #1565c0 100%);
       color: #fff;
       border: none;
-      padding: 8px 18px;
+      padding: 9px 20px;
       font-size: 0.85rem;
       font-weight: 600;
       border-radius: 8px;
@@ -125,22 +121,31 @@
       box-shadow: 0 4px 14px rgba(66, 165, 245, 0.6);
       transform: translateY(-1px);
     }
-    .btn-reset:active {
-      transform: translateY(1px);
+    footer {
+      margin-top: 10px;
+      font-size: 0.72rem;
+      color: #7d879c;
+      text-align: center;
+      line-height: 1.6;
     }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>单摆物理模拟器 (交互控制版)</h1>
-      <span class="badge">Task 03: 实时参数绑定与物理阻尼交互</span>
+      <h1>单摆物理模拟器</h1>
+      <span class="badge">任务二 MVP → 任务三 参数交互 → 任务四 ReAct 自愈基线 · 控制台 0 报错</span>
     </header>
 
-    <canvas id="canvas" width="800" height="460"></canvas>
+    <div class="canvas-wrap">
+      <canvas id="canvas" width="800" height="460"></canvas>
+      <div id="readout">
+        <div>θ = 45.0° &nbsp; ω = 0.000 rad/s</div>
+        <div>α = -(g/L)·sinθ - k·ω</div>
+      </div>
+    </div>
 
     <div class="control-panel">
-      <!-- 摆长滑块 -->
       <div class="control-group">
         <div class="control-label">
           <span>摆长 (Length):</span>
@@ -149,7 +154,6 @@
         <input type="range" id="lenSlider" min="100" max="350" value="200" step="1">
       </div>
 
-      <!-- 重力滑块 -->
       <div class="control-group">
         <div class="control-label">
           <span>重力 (Gravity):</span>
@@ -158,37 +162,40 @@
         <input type="range" id="gravSlider" min="1.0" max="25.0" value="9.8" step="0.1">
       </div>
 
-      <!-- 阻尼滑块 -->
       <div class="control-group">
         <div class="control-label">
           <span>空气阻尼 (Damping):</span>
-          <span id="dampVal" class="val-display">0.002</span>
+          <span id="dampVal" class="val-display">0.0020</span>
         </div>
         <input type="range" id="dampSlider" min="0.000" max="0.010" value="0.002" step="0.0005">
       </div>
 
-      <!-- 重置按钮 -->
-      <button id="resetBtn" class="btn-reset" onclick="resetSimulation()">重置摆动</button>
+      <!-- 任务四修复后的事件绑定：调用全局作用域内定义好的 resetAnimation() -->
+      <button id="resetBtn" class="btn-reset" onclick="resetAnimation()">重置摆动</button>
     </div>
   </div>
+
+  <footer>
+    实验者：倪菁鸿（5702126020）· 材料科学与工程 261 班 &nbsp;|&nbsp;
+    南昌大学《人机协同程序设计》第 5 周实验 · requestAnimationFrame 驱动
+  </footer>
 
   <script>
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
+    const readout = document.getElementById('readout');
 
-    // 物理系统状态
+    // 物理参数（初始状态严格遵循任务二约定）
     const origin = { x: canvas.width / 2, y: 80 };
+    const INITIAL_ANGLE = Math.PI / 4; // 45 度
     let length = 200;
     let gravity = 9.8;
     let damping = 0.002;
-
-    let angle = Math.PI / 4;   // 默认初始角度 45 度
+    let angle = INITIAL_ANGLE;
     let angularVelocity = 0.0;
     let angularAcceleration = 0.0;
-
     let lastTime = performance.now();
 
-    // DOM 元素引用
     const lenSlider = document.getElementById('lenSlider');
     const gravSlider = document.getElementById('gravSlider');
     const dampSlider = document.getElementById('dampSlider');
@@ -196,7 +203,7 @@
     const gravVal = document.getElementById('gravVal');
     const dampVal = document.getElementById('dampVal');
 
-    // 事件监听绑定
+    // 参数滑块实时联动
     lenSlider.addEventListener('input', (e) => {
       length = parseFloat(e.target.value);
       lenVal.textContent = length + ' px';
@@ -212,21 +219,18 @@
       dampVal.textContent = damping.toFixed(4);
     });
 
-    // 重置摆动函数
-    function resetSimulation() {
-      angle = Math.PI / 4;
+    // 任务四自愈修复点：将重置函数绑定到全局作用域，并与按钮 onclick 名称一致
+    function resetAnimation() {
+      angle = INITIAL_ANGLE;
       angularVelocity = 0.0;
       angularAcceleration = 0.0;
     }
 
     function updatePhysics(dt) {
+      // 像素空间下的单摆角加速度：α = -(g·60 / L)·sinθ - k·60·ω
       const gScaled = gravity * 60;
-      angularAcceleration = (-1 * gScaled / length) * Math.sin(angle);
-      
-      // 速度更新并施加空气阻尼衰减
+      angularAcceleration = -(gScaled / length) * Math.sin(angle) - damping * 60 * angularVelocity;
       angularVelocity += angularAcceleration * dt;
-      angularVelocity *= Math.max(0, 1 - damping * 60 * dt);
-      
       angle += angularVelocity * dt;
     }
 
@@ -236,6 +240,22 @@
       const bobX = origin.x + length * Math.sin(angle);
       const bobY = origin.y + length * Math.cos(angle);
 
+      // 摆轴支架
+      ctx.beginPath();
+      ctx.moveTo(origin.x - 40, origin.y);
+      ctx.lineTo(origin.x + 40, origin.y);
+      ctx.strokeStyle = 'rgba(144, 202, 249, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 摆杆
+      ctx.beginPath();
+      ctx.moveTo(origin.x, origin.y);
+      ctx.lineTo(bobX, bobY);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
       // 支点
       ctx.beginPath();
       ctx.arc(origin.x, origin.y, 6, 0, Math.PI * 2);
@@ -244,16 +264,7 @@
       ctx.shadowBlur = 8;
       ctx.fill();
 
-      // 摆绳
-      ctx.beginPath();
-      ctx.moveTo(origin.x, origin.y);
-      ctx.lineTo(bobX, bobY);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.shadowBlur = 0;
-      ctx.stroke();
-
-      // 摆球
+      // 摆球（微弱发光光效）
       ctx.beginPath();
       ctx.arc(bobX, bobY, 18, 0, Math.PI * 2);
       ctx.fillStyle = '#00e5ff';
@@ -267,15 +278,16 @@
       ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
       ctx.shadowBlur = 0;
       ctx.fill();
+
+      readout.firstElementChild.textContent =
+        'θ = ' + (angle * 180 / Math.PI).toFixed(1) + '°   ω = ' + angularVelocity.toFixed(3) + ' rad/s';
     }
 
     function animate(currentTime) {
       const dt = Math.min((currentTime - lastTime) / 1000, 0.05);
       lastTime = currentTime;
-
       updatePhysics(dt);
       draw();
-
       requestAnimationFrame(animate);
     }
 

@@ -1,0 +1,1395 @@
+<!--
+  第 5 周实验进阶挑战作品 | 实验者：倪菁鸿 | 学号：5702126020 | 材料科学与工程 261 班
+  南昌大学《人机协同程序设计》· 意图造物与 ReAct 闭环编程实验
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a1a24">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>双摆混沌模拟器 · Double Pendulum</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a1a24;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #c8c8d8;
+    -webkit-font-smoothing: antialiased;
+    /* 触屏优化：禁止双击缩放与滑动回弹，避免干扰画布拖拽 */
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* 安全区适配（刘海屏 / 底部指示条） */
+  #panel {
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #stage {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+  }
+  #stage.grabbing { cursor: grabbing; }
+
+  /* ---------- 底部参数控制面板 ---------- */
+  #panel {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    width: min(820px, calc(100vw - 40px));
+    padding: 16px 22px 18px;
+    border-radius: 14px;
+    background: rgba(32, 32, 44, 0.82);
+    border: 1px solid rgba(120, 200, 255, 0.16);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    user-select: none;
+    z-index: 10;
+  }
+
+  #panel .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(120, 200, 255, 0.12);
+  }
+
+  #panel .panel-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #6fd3ff;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  #panel .panel-note {
+    font-size: 11px;
+    color: #6a7185;
+    letter-spacing: 0.5px;
+  }
+
+  /* ---------- 天体预设胶囊按钮 ---------- */
+  .bodies {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 9px;
+    margin-bottom: 16px;
+  }
+
+  .pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    color: #9aa2b8;
+    background: rgba(38, 38, 52, 0.9);
+    border: 1px solid rgba(120, 200, 255, 0.14);
+    border-radius: 999px;
+    cursor: pointer;
+    outline: none;
+    transition: color 0.2s ease, background 0.2s ease,
+                border-color 0.2s ease, box-shadow 0.2s ease, transform 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .pill .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 34% 32%, var(--c1), var(--c2));
+    box-shadow: 0 0 8px var(--c1);
+    flex: none;
+    transition: box-shadow 0.2s ease;
+  }
+
+  .pill .bname { letter-spacing: 0.5px; }
+
+  .pill .bg {
+    font-size: 10.5px;
+    color: #5e6577;
+    font-variant-numeric: tabular-nums;
+    transition: color 0.2s ease;
+  }
+
+  .pill:hover {
+    color: #dfe6f5;
+    background: rgba(52, 58, 78, 0.95);
+    border-color: rgba(120, 200, 255, 0.4);
+  }
+
+  .pill:active { transform: scale(0.96); }
+
+  /* 选中态：跟随该天体的主色发光 */
+  .pill.active {
+    color: #ffffff;
+    background: rgba(58, 66, 92, 0.95);
+    border-color: rgba(120, 200, 255, 0.65);
+    box-shadow: 0 0 18px rgba(110, 190, 255, 0.3);
+  }
+  .pill.active .dot { box-shadow: 0 0 12px var(--c1), 0 0 22px var(--c1); }
+  .pill.active .bg { color: #b9c4da; }
+
+  .pill:focus-visible {
+    border-color: rgba(120, 200, 255, 0.8);
+    box-shadow: 0 0 0 2px rgba(110, 190, 255, 0.35);
+  }
+
+  #panel .sliders {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px 24px;
+  }
+
+  /* ---------- 响应式：平板 ---------- */
+  @media (max-width: 680px) {
+    #panel {
+      left: 12px;
+      right: 12px;
+      bottom: 10px;
+      transform: none;
+      width: auto;
+      padding: 13px 14px 15px;
+      border-radius: 12px;
+    }
+    #panel .sliders { grid-template-columns: 1fr; gap: 11px; }
+    #panel .bodies { grid-template-columns: repeat(4, 1fr); gap: 7px; margin-bottom: 13px; }
+    .pill { padding: 8px 4px; gap: 5px; font-size: 12px; }
+    .pill .bg { display: none; }               /* 窄屏隐藏数值，只留名称 */
+    #hud { top: 12px; left: 12px; padding: 10px 13px; font-size: 12px; line-height: 1.75; }
+    #controls { top: 12px; right: 12px; gap: 7px; }
+    #controls button { padding: 7px 12px; font-size: 12px; }
+    #hint { bottom: 250px; font-size: 11px; }
+  }
+
+  /* ---------- 响应式：手机竖屏 ---------- */
+  @media (max-width: 420px) {
+    #panel .bodies { grid-template-columns: repeat(2, 1fr); }
+    .pill .bg { display: inline; font-size: 10px; }
+    #panel .panel-note { display: none; }
+    #controls button { padding: 6px 10px; font-size: 11.5px; }
+    #hud { font-size: 11px; line-height: 1.7; padding: 8px 11px; }
+  }
+
+  /* ---------- 触屏设备：放大触摸目标 ---------- */
+  @media (hover: none) and (pointer: coarse) {
+    .pill { padding: 10px 6px; }
+    input[type="range"] { height: 6px; }
+    input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; }
+    input[type="range"]::-moz-range-thumb { width: 21px; height: 21px; }
+    #controls button { padding: 10px 15px; }
+  }
+
+  /* ---------- 横屏矮视口：压缩纵向占用 ---------- */
+  @media (max-height: 560px) and (orientation: landscape) {
+    #panel { padding: 10px 14px 12px; bottom: 8px; }
+    #panel .bodies { margin-bottom: 10px; }
+    #panel .sliders { grid-template-columns: repeat(3, 1fr); gap: 10px 16px; }
+    #hud { font-size: 11px; line-height: 1.65; }
+    #hint { display: none; }
+  }
+
+  .field { display: flex; flex-direction: column; gap: 7px; }
+
+  .field .label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 12.5px;
+    letter-spacing: 0.3px;
+  }
+
+  .field .label .name { color: #8b93a8; }
+  .field .label .num {
+    color: #ffc478;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .field .label .num .unit { color: #6a7185; font-weight: 400; font-size: 11px; margin-left: 1px; }
+
+  /* ---------- 滑块 ---------- */
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, rgba(110, 200, 255, 0.5), rgba(255, 180, 110, 0.5));
+    outline: none;
+    cursor: pointer;
+    transition: box-shadow 0.18s ease;
+  }
+
+  input[type="range"]:hover { box-shadow: 0 0 12px rgba(110, 200, 255, 0.28); }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 34% 32%, #ffffff, #ffc478 46%, #f08a2c);
+    border: 1px solid rgba(255, 225, 190, 0.9);
+    box-shadow: 0 0 10px rgba(255, 165, 80, 0.55);
+    transition: transform 0.14s ease;
+  }
+
+  input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.18); }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 34% 32%, #ffffff, #ffc478 46%, #f08a2c);
+    border: 1px solid rgba(255, 225, 190, 0.9);
+    box-shadow: 0 0 10px rgba(255, 165, 80, 0.55);
+    cursor: pointer;
+  }
+
+  input[type="range"]::-moz-range-track {
+    height: 4px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, rgba(110, 200, 255, 0.5), rgba(255, 180, 110, 0.5));
+  }
+
+  /* ---------- 左上角信息面板 ---------- */
+  #hud {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    padding: 14px 18px;
+    border-radius: 10px;
+    background: rgba(32, 32, 44, 0.72);
+    border: 1px solid rgba(120, 200, 255, 0.14);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    font-size: 13px;
+    line-height: 1.9;
+    letter-spacing: 0.3px;
+    pointer-events: none;
+    user-select: none;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+
+  #hud .title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #6fd3ff;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid rgba(120, 200, 255, 0.14);
+  }
+
+  #hud .row { display: flex; justify-content: space-between; gap: 22px; }
+  #hud .key { color: #7a7a92; }
+  #hud .val { color: #e8e8f2; font-variant-numeric: tabular-nums; font-weight: 500; }
+  #hud .divider {
+    height: 1px;
+    margin: 7px 0;
+    background: rgba(120, 200, 255, 0.1);
+  }
+  #hud .tag1 { color: #6fd3ff; }
+  #hud .tag2 { color: #ff9de2; }
+
+  /* ---------- 右上角控制按钮 ---------- */
+  #controls {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    display: flex;
+    gap: 9px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  #controls button {
+    padding: 9px 18px;
+    font-size: 13px;
+    font-family: inherit;
+    letter-spacing: 0.5px;
+    color: #cfd6e6;
+    background: rgba(42, 42, 58, 0.85);
+    border: 1px solid rgba(120, 200, 255, 0.2);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    outline: none;
+  }
+
+  #controls button:hover {
+    color: #ffffff;
+    background: rgba(62, 80, 110, 0.9);
+    border-color: rgba(120, 200, 255, 0.55);
+    box-shadow: 0 0 16px rgba(90, 190, 255, 0.28);
+  }
+
+  #controls button:active { transform: scale(0.96); }
+
+  #controls button.active {
+    color: #ffffff;
+    background: rgba(90, 60, 130, 0.9);
+    border-color: rgba(220, 130, 255, 0.6);
+    box-shadow: 0 0 16px rgba(200, 110, 255, 0.32);
+  }
+
+  /* 拖拽提示 */
+  #hint {
+    position: fixed;
+    left: 50%;
+    bottom: 190px;
+    transform: translateX(-50%);
+    font-size: 12px;
+    color: #5e6577;
+    letter-spacing: 0.6px;
+    pointer-events: none;
+    user-select: none;
+    transition: opacity 0.5s ease;
+  }
+  @media (max-width: 680px) { #hint { bottom: 320px; } }
+</style>
+</head>
+<body>
+
+<canvas id="stage"></canvas>
+
+<div id="hud">
+  <div class="title">Double Pendulum · Chaos</div>
+  <div class="row"><span class="key tag1">θ₁ 上摆角</span><span class="val" id="v-th1">0.0°</span></div>
+  <div class="row"><span class="key tag1">ω₁ 上摆速</span><span class="val" id="v-w1">0.00</span></div>
+  <div class="divider"></div>
+  <div class="row"><span class="key tag2">θ₂ 下摆角</span><span class="val" id="v-th2">90.0°</span></div>
+  <div class="row"><span class="key tag2">ω₂ 下摆速</span><span class="val" id="v-w2">0.00</span></div>
+  <div class="divider"></div>
+  <div class="row"><span class="key">摆长 L₁ / L₂</span><span class="val" id="v-len">180 / 180 px</span></div>
+  <div class="row"><span class="key">重力 g</span><span class="val" id="v-g">9.81</span></div>
+  <div class="row"><span class="key">总能量 E</span><span class="val" id="v-energy">0.00</span></div>
+  <div class="row"><span class="key">能量漂移</span><span class="val" id="v-drift">0.0e+0 %</span></div>
+</div>
+
+<div id="controls">
+  <button id="btn-pause">暂停</button>
+  <button id="btn-reset">重置</button>
+  <button id="btn-trail" class="active">拖尾开</button>
+  <button id="btn-trailclear">清拖尾</button>
+</div>
+
+<div id="hint">拖动任一摆球改变角度 · 松手释放</div>
+
+<!-- ---------- 底部实时参数控制面板 ---------- -->
+<div id="panel">
+  <div class="panel-head">
+    <span class="panel-title">Parameters</span>
+    <span class="panel-note">拖动滑块即时生效</span>
+  </div>
+
+  <!-- 天体预设：点击后平滑过渡重力并同步滑块 -->
+  <div class="bodies" id="bodies" role="group" aria-label="天体重力预设">
+    <button class="pill" data-body="earth" type="button">
+      <span class="dot" style="--c1:#4a9eff;--c2:#1e6fd9"></span>
+      <span class="bname">地球</span><span class="bg">9.81</span>
+    </button>
+    <button class="pill" data-body="moon" type="button">
+      <span class="dot" style="--c1:#c8d4e0;--c2:#8b97a8"></span>
+      <span class="bname">月球</span><span class="bg">1.62</span>
+    </button>
+    <button class="pill" data-body="jupiter" type="button">
+      <span class="dot" style="--c1:#ff9d5c;--c2:#d4611e"></span>
+      <span class="bname">木星</span><span class="bg">24.79</span>
+    </button>
+    <button class="pill" data-body="space" type="button">
+      <span class="dot" style="--c1:#a06bff;--c2:#5b2fd9"></span>
+      <span class="bname">太空</span><span class="bg">0.10</span>
+    </button>
+  </div>
+
+  <div class="sliders">
+    <div class="field">
+      <label class="label" for="s-l1">
+        <span class="name">上摆长 L₁</span>
+        <span class="num"><span id="n-l1">180</span><span class="unit">px</span></span>
+      </label>
+      <input id="s-l1" type="range" min="80" max="260" step="1" value="180">
+    </div>
+
+    <div class="field">
+      <label class="label" for="s-l2">
+        <span class="name">下摆长 L₂</span>
+        <span class="num"><span id="n-l2">180</span><span class="unit">px</span></span>
+      </label>
+      <input id="s-l2" type="range" min="80" max="260" step="1" value="180">
+    </div>
+
+    <div class="field">
+      <label class="label" for="s-g">
+        <span class="name">重力 g</span>
+        <span class="num"><span id="n-g">9.81</span><span class="unit">m/s²</span></span>
+      </label>
+      <input id="s-g" type="range" min="0.05" max="30" step="0.01" value="9.81">
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+   * 1. 画布初始化与自适应
+   * ============================================================ */
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+
+  let W = 0, H = 0, dpr = 1;
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width  = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    canvas.style.width  = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /* ============================================================
+   * 2. 物理参数
+   * ------------------------------------------------------------
+   * 双摆运动方程（拉格朗日推导，无阻尼）：
+   *   θ1'' = [ -g(2m1+m2)sinθ1 - m2·g·sin(θ1-2θ2)
+   *            - 2 sin(θ1-θ2) m2 ( θ2'²L2 + θ1'²L1 cos(θ1-θ2) ) ]
+   *          / [ L1 ( 2m1 + m2 - m2 cos(2θ1-2θ2) ) ]
+   *
+   *   θ2'' = [ 2 sin(θ1-θ2) ( θ1'²L1(m1+m2)
+   *            + g(m1+m2)cosθ1 + θ2'²L2 m2 cos(θ1-θ2) ) ]
+   *          / [ L2 ( 2m1 + m2 - m2 cos(2θ1-2θ2) ) ]
+   * ============================================================ */
+  const PX_PER_M = 180;            // 换算比例：180px 视作 1m
+
+  let L1_PX = 180;                 // 上摆长（像素）
+  let L2_PX = 180;                 // 下摆长（像素）
+
+  // ---- 重力：当前值 / 目标值分离，实现平滑过渡 ----
+  // G       = 积分中实际使用的重力（逐子步向 gTarget 逼近）
+  // gTarget = 用户选择的目标重力（天体按钮或滑块设定）
+  // 分离的意义：过渡期 G 连续变化，避免参数突变向系统注入虚假能量，
+  //             从而保住 RK4 的能量守恒特性。
+  let G       = 9.81;
+  let gTarget = 9.81;
+
+  const M1  = 1.0;                 // 上摆质量
+  const M2  = 1.0;                 // 下摆质量
+
+  // 重力过渡速率：g 以指数方式趋近目标，k=4 约 0.75s 达到 95%
+  const G_EASE_K = 4.0;
+
+  // 米制长度（物理计算用）
+  function l1m() { return L1_PX / PX_PER_M; }
+  function l2m() { return L2_PX / PX_PER_M; }
+
+  /* ---------------- 天体预设 ---------------- */
+  // 各天体表面重力加速度（m/s²），采用公开的天体物理常数
+  const BODIES = {
+    earth:   { name: '地球', g: 9.81  },
+    moon:    { name: '月球', g: 1.62  },
+    jupiter: { name: '木星', g: 24.79 },
+    space:   { name: '太空', g: 0.10  },
+  };
+
+  // 由 g 值反查最接近的天体（用于恢复缓存后高亮正确的按钮）
+  function nearestBody(g) {
+    let best = null, bestErr = Infinity;
+    for (const k in BODIES) {
+      const err = Math.abs(BODIES[k].g - g);
+      if (err < bestErr) { bestErr = err; best = k; }
+    }
+    // 只有足够接近才认为是该预设，否则视为用户自定义
+    return bestErr <= Math.max(0.05, g * 0.02) ? best : null;
+  }
+
+  // 初始位形：上摆竖直下垂(θ₁=0)，下摆水平抬起(θ₂=90°)
+  // ------------------------------------------------------------
+  // 选这个位形的原因：
+  //  1) 两节明显分离，用户一眼能分辨上下摆与两个摆球；
+  //  2) 下摆处于势能高位、上摆处于最低点，松手后能量会快速在
+  //     两节之间来回传递，短时间内即可看到强烈混沌耦合；
+  //  3) 避免了 θ₁=θ₂ 时两杆视觉重叠成一条直线的问题。
+  const INIT_TH1 = 0;
+  const INIT_TH2 = Math.PI / 2;
+
+  // ---- 状态向量 s = [θ1, ω1, θ2, ω2] ----
+  let s = [INIT_TH1, 0, INIT_TH2, 0];
+
+  let paused = false;              // 用户的暂停意图（由按钮控制）
+  let dragging = 0;                // 0=未拖拽 1=拖上球 2=拖下球
+  let trailOn = true;
+  let pivotX = 0, pivotY = 0;
+
+  // 物理是否应当推进：用户未暂停 且 未处于拖拽中
+  function isRunning() { return !paused && !dragging; }
+
+  // 拖尾缓冲
+  let trail = [];
+  const TRAIL_MAX = 420;           // 采样点上限（足够画出长而柔的彩带）
+
+  /* ============================================================
+   * 3. RK4 四阶龙格-库塔积分器
+   * ============================================================ */
+  // 由状态向量计算角加速度 [α1, α2]
+  function angularAccel(th1, w1, th2, w2, L1, L2, m1, m2) {
+    const d  = th1 - th2;
+    const sd = Math.sin(d);
+    const den = 2 * m1 + m2 - m2 * Math.cos(2 * d);
+
+    // 分母保护：理论最小值为 2m1（当 m2 项取最大），不会真正为 0，
+    // 但浮点极端情况下加一道保险，避免产生 Infinity
+    const safeDen = Math.abs(den) < 1e-9 ? (den < 0 ? -1e-9 : 1e-9) : den;
+
+    const a1 = ( -G * (2 * m1 + m2) * Math.sin(th1)
+                 - m2 * G * Math.sin(th1 - 2 * th2)
+                 - 2 * sd * m2 * (w2 * w2 * L2 + w1 * w1 * L1 * Math.cos(d)) )
+               / (L1 * safeDen);
+
+    const a2 = ( 2 * sd * ( w1 * w1 * L1 * (m1 + m2)
+                 + G * (m1 + m2) * Math.cos(th1)
+                 + w2 * w2 * L2 * m2 * Math.cos(d) ) )
+               / (L2 * safeDen);
+
+    return [a1, a2];
+  }
+
+  // 状态导数：ds/dt = [ω1, α1, ω2, α2]
+  function derivative(st) {
+    const [th1, w1, th2, w2] = st;
+    const [a1, a2] = angularAccel(th1, w1, th2, w2, l1m(), l2m(), M1, M2);
+    return [w1, a1, w2, a2];
+  }
+
+  // 一步 RK4：s_{n+1} = s_n + (dt/6)(k1 + 2k2 + 2k3 + k4)
+  function rk4Step(st, dt) {
+    const k1 = derivative(st);
+    const k2 = derivative(addScaled(st, k1, dt / 2));
+    const k3 = derivative(addScaled(st, k2, dt / 2));
+    const k4 = derivative(addScaled(st, k3, dt));
+    const out = new Array(4);
+    for (let i = 0; i < 4; i++) {
+      out[i] = st[i] + (dt / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+    }
+    return out;
+  }
+
+  function addScaled(st, k, h) {
+    return [ st[0] + k[0] * h, st[1] + k[1] * h, st[2] + k[2] * h, st[3] + k[3] * h ];
+  }
+
+  // 物理推进：固定微步长积分，保证数值稳定与确定性
+  const FIXED_DT = 1 / 480;        // 固定积分步长（远小于帧间隔）
+  let accumulator = 0;
+
+  function stepPhysics(dt) {
+    // 限幅：防止切后台回来后一次性堆积巨量步数
+    const h = Math.min(dt, 0.05);
+    accumulator += h;
+
+    let guard = 0;
+    while (accumulator >= FIXED_DT && guard < 2000) {
+      // 重力平滑过渡：在每个积分步之前向目标值逼近一次。
+      // 由于 G 在整个 RK4 步内保持不变，四阶精度不受影响；
+      // 而跨步之间 G 连续渐变，能量守恒可近似维持。
+      if (G !== gTarget) {
+        const alpha = 1 - Math.exp(-G_EASE_K * FIXED_DT);
+        G += (gTarget - G) * alpha;
+        // 相对判据吸附：足够接近目标就落定，避免指数逼近的无限尾巴
+        // 用相对容差，保证大重力（木星 24.79）下也能及时收敛
+        if (Math.abs(gTarget - G) <= Math.max(1e-3, Math.abs(gTarget) * 1e-4)) G = gTarget;
+      }
+
+      s = rk4Step(s, FIXED_DT);
+      accumulator -= FIXED_DT;
+      guard++;
+    }
+    if (guard >= 2000) accumulator = 0;   // 极端情况下丢弃积压
+
+    // ---- 数值发散防护 ----
+    // 理论上双摆能量守恒、状态有界；若出现非有限值或异常大的角速度，
+    // 说明遭遇了数值意外，此处温和回退而不是让画面崩坏。
+    if (!Number.isFinite(s[0]) || !Number.isFinite(s[1]) ||
+        !Number.isFinite(s[2]) || !Number.isFinite(s[3])) {
+      s = [INIT_TH1, 0, INIT_TH2, 0];
+      accumulator = 0;
+      trail.length = 0;
+      return;
+    }
+    const WMAX = 80;                 // 角速度软上限（rad/s）
+    if (Math.abs(s[1]) > WMAX) s[1] = Math.sign(s[1]) * WMAX;
+    if (Math.abs(s[3]) > WMAX) s[3] = Math.sign(s[3]) * WMAX;
+  }
+
+  /* ============================================================
+   * 4. 几何：由两个角度推出两段摆的端点坐标
+   * ============================================================ */
+  function positions(st) {
+    const th1 = st[0], th2 = st[2];
+    const x1 = pivotX + L1_PX * Math.sin(th1);
+    const y1 = pivotY + L1_PX * Math.cos(th1);
+    const x2 = x1 + L2_PX * Math.sin(th2);
+    const y2 = y1 + L2_PX * Math.cos(th2);
+    return { x1, y1, x2, y2 };
+  }
+
+  /* ============================================================
+   * 5. 能量计算（可视化监控，同时可佐证数值守恒性）
+   * ------------------------------------------------------------
+   * 势能以「两摆都竖直下垂」为零点，使能量取正值、量级直观。
+   * 理想无阻尼双摆能量守恒，可作为 RK4 精度与数值稳定性的活体佐证。
+   * ============================================================ */
+  function totalEnergy(st) {
+    const [th1, w1, th2, w2] = st;
+    const L1 = l1m(), L2 = l2m();
+    // 动能
+    const T = 0.5 * (M1 + M2) * L1 * L1 * w1 * w1
+            + 0.5 * M2 * L2 * L2 * w2 * w2
+            + M2 * L1 * L2 * w1 * w2 * Math.cos(th1 - th2);
+    // 势能：以竖直下垂（θ=0）为零点，抬升即获得正势能
+    const V = (M1 + M2) * G * L1 * (1 - Math.cos(th1))
+            + M2 * G * L2 * (1 - Math.cos(th2));
+    return T + V;
+  }
+
+  /* ============================================================
+   * 6. 绘制
+   * ============================================================ */
+  function drawBackground() {
+    ctx.fillStyle = '#1a1a24';
+    ctx.fillRect(0, 0, W, H);
+
+    const cx = pivotX, cy = pivotY + (L1_PX + L2_PX) * 0.42;
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.68);
+    glow.addColorStop(0,   'rgba(64, 78, 128, 0.17)');
+    glow.addColorStop(0.45,'rgba(48, 52, 88, 0.075)');
+    glow.addColorStop(1,   'rgba(26, 26, 36, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawGrid() {
+    const gap = 50;
+    ctx.strokeStyle = 'rgba(120, 160, 220, 0.042)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = (pivotX % gap); x < W; x += gap) {
+      ctx.moveTo(Math.round(x) + 0.5, 0);
+      ctx.lineTo(Math.round(x) + 0.5, H);
+    }
+    for (let y = (pivotY % gap); y < H; y += gap) {
+      ctx.moveTo(0, Math.round(y) + 0.5);
+      ctx.lineTo(W, Math.round(y) + 0.5);
+    }
+    ctx.stroke();
+  }
+
+  /* ---------- 彩虹渐变衰减拖尾 ---------- */
+  // 用 HSL 色相沿轨迹循环，配合透明度与线宽衰减
+  function drawTrail() {
+    if (!trailOn || trail.length < 2) return;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const n = trail.length;
+    for (let i = 1; i < n; i++) {
+      const p0 = trail[i - 1];
+      const p1 = trail[i];
+
+      const t = i / n;                      // 0(最旧) → 1(最新)
+
+      // 色相：沿轨迹推进 + 用点序号做循环，形成彩虹流动感
+      const hue = (p1.hue) % 360;
+
+      // 透明度：最新最亮，最旧近乎透明（衰减曲线用平方让中部更通透）
+      const alpha = (t * t) * 0.72;
+
+      // 线宽：由细到粗
+      const lw = 0.8 + t * 4.2;
+
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = 'hsla(' + hue.toFixed(1) + ', 95%, ' + (55 + t * 15).toFixed(1) + '%, ' + alpha.toFixed(3) + ')';
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    }
+
+    // 在最新一段叠加一层柔光，让拖尾"头部"更有科技辉光
+    const head = trail[n - 1];
+    const halo = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 26);
+    halo.addColorStop(0, 'hsla(' + (head.hue % 360).toFixed(1) + ', 100%, 68%, 0.34)');
+    halo.addColorStop(1, 'hsla(' + (head.hue % 360).toFixed(1) + ', 100%, 60%, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawPivot() {
+    const g = ctx.createRadialGradient(pivotX, pivotY, 0, pivotX, pivotY, 30);
+    g.addColorStop(0, 'rgba(140, 210, 255, 0.30)');
+    g.addColorStop(1, 'rgba(140, 210, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(pivotX, pivotY, 30, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#9fd8ff';
+    ctx.beginPath();
+    ctx.arc(pivotX, pivotY, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#1a1a24';
+    ctx.beginPath();
+    ctx.arc(pivotX, pivotY, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(130, 160, 200, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(pivotX - 52, pivotY);
+    ctx.lineTo(pivotX + 52, pivotY);
+    ctx.stroke();
+  }
+
+  // 摆杆：外发光 + 渐变本体
+  function drawRod(ax, ay, bx, by, c0, c1, hovered) {
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.strokeStyle = hovered ? 'rgba(160, 220, 255, 0.42)' : 'rgba(120, 200, 255, 0.20)';
+    ctx.lineWidth = hovered ? 9 : 7;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    const lg = ctx.createLinearGradient(ax, ay, bx, by);
+    lg.addColorStop(0, c0);
+    lg.addColorStop(1, c1);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.strokeStyle = lg;
+    ctx.lineWidth = hovered ? 3.2 : 2.5;
+    ctx.stroke();
+  }
+
+  function drawBall(x, y, R, hue, hovered, isGrabbed) {
+    // 外发光
+    const halo = ctx.createRadialGradient(x, y, R * 0.5, x, y, R * (hovered ? 3.8 : 3.2));
+    halo.addColorStop(0,   'hsla(' + hue + ', 100%, 62%, ' + (hovered ? 0.48 : 0.32) + ')');
+    halo.addColorStop(0.45,'hsla(' + hue + ', 100%, 58%, 0.12)');
+    halo.addColorStop(1,   'hsla(' + hue + ', 100%, 55%, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(x, y, R * (hovered ? 3.8 : 3.2), 0, Math.PI * 2);
+    ctx.fill();
+
+    // 球体
+    const body = ctx.createRadialGradient(x - R * 0.35, y - R * 0.35, R * 0.1, x, y, R);
+    body.addColorStop(0,    'hsl(' + hue + ', 100%, 92%)');
+    body.addColorStop(0.32, 'hsl(' + hue + ', 100%, 68%)');
+    body.addColorStop(0.75, 'hsl(' + hue + ', 95%, 50%)');
+    body.addColorStop(1,    'hsl(' + hue + ', 90%, 32%)');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(x, y, R, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 高光
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.beginPath();
+    ctx.arc(x - R * 0.36, y - R * 0.38, R * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 描边（悬停时加粗发光）
+    ctx.strokeStyle = hovered ? 'hsla(' + hue + ', 100%, 88%, 0.95)' : 'hsla(' + hue + ', 100%, 80%, 0.55)';
+    ctx.lineWidth = hovered ? 2.4 : 1.2;
+    ctx.beginPath();
+    ctx.arc(x, y, R, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 抓取环：正在被拖拽的球加一圈虚线指示
+    if (isGrabbed) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(x, y, R + 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // 悬点竖直参考线
+  function drawRefLine() {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(130, 170, 220, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(pivotX, pivotY);
+    ctx.lineTo(pivotX, pivotY + L1_PX + L2_PX + 40);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ============================================================
+   * 7. 颜色常量（两节摆用不同色相，便于区分）
+   * ============================================================ */
+  const HUE1 = 195;    // 上摆：青蓝
+  const HUE2 = 315;    // 下摆：品红
+
+  /* ============================================================
+   * 8. 鼠标拖拽交互
+   * ============================================================ */
+  const GRAB_RADIUS = 34;          // 抓取判定半径
+  let hoverTarget = 0;
+  let dragHistory = [];            // 记录拖拽轨迹用于估算释放速度
+  const DRAG_HISTORY_MAX = 6;
+
+  function toLocal(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function dist2(ax, ay, bx, by) {
+    const dx = ax - bx, dy = ay - by;
+    return dx * dx + dy * dy;
+  }
+
+  // 判断指针落在哪个球上
+  function pickBall(mx, my) {
+    const p = positions(s);
+    const r2 = GRAB_RADIUS * GRAB_RADIUS;
+    // 优先判定下摆球（它通常在上层）
+    if (dist2(mx, my, p.x2, p.y2) <= r2) return 2;
+    if (dist2(mx, my, p.x1, p.y1) <= r2) return 1;
+    return 0;
+  }
+
+  function onPointerDown(e) {
+    const m = toLocal(e);
+    const hit = pickBall(m.x, m.y);
+    if (!hit) return;
+    dragging = hit;
+    dragHistory = [{ x: m.x, y: m.y, t: performance.now() }];
+    canvas.classList.add('grabbing');
+    // 拖拽期间物理冻结（通过 dragging 状态实现，不影响用户的 paused 意图）
+    if (e.pointerId !== undefined && canvas.setPointerCapture) {
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    e.preventDefault();
+  }
+
+  function onPointerMove(e) {
+    const m = toLocal(e);
+
+    if (!dragging) {
+      // 仅更新悬停高亮
+      const h = pickBall(m.x, m.y);
+      if (h !== hoverTarget) {
+        hoverTarget = h;
+        canvas.classList.toggle('grabbing', h !== 0);
+      }
+      return;
+    }
+
+    applyDrag(m.x, m.y);
+
+    dragHistory.push({ x: m.x, y: m.y, t: performance.now() });
+    if (dragHistory.length > DRAG_HISTORY_MAX) dragHistory.shift();
+    e.preventDefault();
+  }
+
+  // 把指针位置反解为两个摆角
+  function applyDrag(mx, my) {
+    if (dragging === 1) {
+      // 拖上球：上球位置直接由指针决定
+      // 注意屏幕 y 向下，物理角 θ 以竖直向下为 0，故用 atan2(dx, dy)
+      const dx = mx - pivotX;
+      const dy = my - pivotY;
+      const th1 = Math.atan2(dx, dy);
+      s[0] = th1;
+      s[1] = 0;
+      // 下摆保持原有相对角，随上摆整体转动
+      s[2] = th2AtDragStart + (th1 - th1AtDragStart);
+    } else {
+      // 拖下球：上摆不动，只调整下摆相对角
+      const th1 = s[0];
+      const x1 = pivotX + L1_PX * Math.sin(th1);
+      const y1 = pivotY + L1_PX * Math.cos(th1);
+      const dx = mx - x1;
+      const dy = my - y1;
+      const th2 = Math.atan2(dx, dy);
+      s[2] = th2;
+      s[3] = 0;
+    }
+    // 拖拽期间角速度清零，避免残留速度导致松手瞬间抽搐
+    s[1] = 0;
+    s[3] = 0;
+    trail.length = 0;                  // 拖拽时清空拖尾，避免跨轨迹连线
+  }
+
+  let th1AtDragStart = 0, th2AtDragStart = 0;
+
+  function onPointerUp(e) {
+    if (!dragging) return;
+
+    // ---- 用拖拽末段位移估算释放角速度，实现"甩出"手感 ----
+    // 取最近若干笔轨迹；若时间戳重合（同一帧内多次 move），
+    // 退化为按"采样点数"估算，保证甩出始终有效。
+    if (dragHistory.length >= 2) {
+      const now = performance.now();
+      let recent = dragHistory.filter(h => now - h.t < 120);
+      if (recent.length < 2) recent = dragHistory;
+
+      const last = recent[recent.length - 1];
+      const first = recent[0];
+      let dtSec = (last.t - first.t) / 1000;
+
+      // 兜底：时间戳无跨度时，按每采样点约 1 帧(16.7ms)估算
+      if (dtSec < 0.008) dtSec = (recent.length - 1) * (1 / 60);
+
+      if (dtSec > 0.001) {
+        const vx = (last.x - first.x) / dtSec;   // px/s
+        const vy = (last.y - first.y) / dtSec;
+
+        // 线速度 -> 角速度：取速度矢量在摆杆切向的分量
+        if (dragging === 1) {
+          const th1 = s[0];
+          const tx = Math.cos(th1), ty = -Math.sin(th1);   // 切向单位向量
+          s[1] = clamp((vx * tx + vy * ty) / L1_PX, -30, 30);
+        } else {
+          const th2 = s[2];
+          const tx = Math.cos(th2), ty = -Math.sin(th2);
+          s[3] = clamp((vx * tx + vy * ty) / L2_PX, -30, 30);
+        }
+      }
+    }
+
+    dragging = 0;
+    dragHistory = [];
+    canvas.classList.remove('grabbing');
+    resetClock();                      // 重置时间基准，避免松手时 dt 跳变
+    if (e && e.pointerId !== undefined && canvas.releasePointerCapture) {
+      try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+  }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  // 统一使用指针事件，自动覆盖鼠标与触摸
+  if (window.PointerEvent) {
+    canvas.addEventListener('pointerdown', function (e) {
+      const m = toLocal(e);
+      const hit = pickBall(m.x, m.y);
+      if (hit) {
+        th1AtDragStart = s[0];
+        th2AtDragStart = s[2];
+      }
+      onPointerDown(e);
+    });
+    canvas.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  } else {
+    canvas.addEventListener('mousedown', function (e) {
+      const m = toLocal(e);
+      const hit = pickBall(m.x, m.y);
+      if (hit) { th1AtDragStart = s[0]; th2AtDragStart = s[2]; }
+      onPointerDown(e);
+    });
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mouseup', onPointerUp);
+    canvas.addEventListener('touchstart', function (e) {
+      const t = e.touches[0]; if (!t) return;
+      th1AtDragStart = s[0]; th2AtDragStart = s[2];
+      onPointerDown({ clientX: t.clientX, clientY: t.clientY, preventDefault: () => e.preventDefault() });
+    }, { passive: false });
+    window.addEventListener('touchmove', function (e) {
+      const t = e.touches[0]; if (!t) return;
+      onPointerMove({ clientX: t.clientX, clientY: t.clientY, preventDefault: () => e.preventDefault() });
+    }, { passive: false });
+    window.addEventListener('touchend', onPointerUp);
+  }
+
+  /* ============================================================
+   * 9. 主循环
+   * ============================================================ */
+  let lastTime = 0;
+  let skipDelta = false;
+  let hueAccum = 0;                // 拖尾色相累计推进量
+
+  function resetClock() { lastTime = 0; skipDelta = true; }
+
+  function loop(now) {
+    if (!lastTime) lastTime = now;
+    let dt = (now - lastTime) / 1000;
+    lastTime = now;
+
+    if (skipDelta) { dt = 0; skipDelta = false; }
+    if (dt < 0) dt = 0;
+
+    if (isRunning() && dt > 0) {
+      stepPhysics(dt);
+
+      // 采样拖尾
+      const p = positions(s);
+      // 色相随时间与速度推进，速度越快彩虹流动越快
+      const speed = Math.abs(s[1]) + Math.abs(s[3]);
+      hueAccum += dt * (90 + speed * 26);
+      trail.push({ x: p.x2, y: p.y2, hue: hueAccum % 360 });
+      if (trail.length > TRAIL_MAX) trail.shift();
+    }
+
+    const p = positions(s);
+
+    // ---- 渲染顺序：背景 → 网格 → 拖尾 → 参考线 → 摆杆 → 摆球 ----
+    drawBackground();
+    drawGrid();
+    drawTrail();
+    drawRefLine();
+    drawPivot();
+    drawRod(pivotX, pivotY, p.x1, p.y1, 'rgba(150, 225, 255, 0.95)', 'hsl(195, 100%, 70%)', hoverTarget === 1 || dragging === 1);
+    drawRod(p.x1, p.y1, p.x2, p.y2, 'hsl(195, 100%, 70%)', 'hsl(315, 100%, 72%)', hoverTarget === 2 || dragging === 2);
+    drawBall(p.x1, p.y1, 15, HUE1, hoverTarget === 1 || dragging === 1, dragging === 1);
+    drawBall(p.x2, p.y2, 17, HUE2, hoverTarget === 2 || dragging === 2, dragging === 2);
+
+    updateHUD();
+
+    requestAnimationFrame(loop);
+  }
+
+  /* ============================================================
+   * 10. HUD 刷新
+   * ============================================================ */
+  const elTh1 = document.getElementById('v-th1');
+  const elW1  = document.getElementById('v-w1');
+  const elTh2 = document.getElementById('v-th2');
+  const elW2  = document.getElementById('v-w2');
+  const elLen = document.getElementById('v-len');
+  const elG   = document.getElementById('v-g');
+  const elE   = document.getElementById('v-energy');
+  const elDrift = document.getElementById('v-drift');
+
+  let hudTick = 0;
+  let eRef = null;                 // 能量参考值，用于显示相对漂移
+
+  function updateHUD() {
+    // HUD 每 3 帧刷新一次即可，减少不必要的 DOM 写入
+    if (++hudTick % 3 !== 0) return;
+    elTh1.textContent = normDeg(s[0]).toFixed(1) + '°';
+    elW1.textContent  = s[1].toFixed(2);
+    elTh2.textContent = normDeg(s[2]).toFixed(1) + '°';
+    elW2.textContent  = s[3].toFixed(2);
+    elLen.textContent = L1_PX.toFixed(0) + ' / ' + L2_PX.toFixed(0) + ' px';
+    elG.textContent   = G.toFixed(2);
+
+    const E = totalEnergy(s);
+    elE.textContent = E.toFixed(2);
+
+    // 重力过渡期间，能量的势能基准本身在变，此时统计漂移没有意义
+    // （会读出虚高的百分比）。等 G 稳定后再重新锚定基准。
+    if (G !== gTarget) {
+      eRef = null;
+      elDrift.textContent = '过渡中…';
+      elDrift.style.color = '#6fd3ff';
+      return;
+    }
+
+    // 展示相对能量漂移，直观证明 RK4 的守恒精度
+    if (eRef === null || !Number.isFinite(eRef)) {
+      eRef = E;
+      elDrift.style.color = '';
+    }
+    const rel = Math.abs(eRef) > 1e-9 ? Math.abs((E - eRef) / eRef) : 0;
+    elDrift.textContent = (rel * 100).toExponential(1) + ' %';
+    if (rel > 0.05) elDrift.style.color = '#ff6b6b';   // 异常漂移才标红
+  }
+
+  // 角度归一到 (-180, 180]，便于阅读
+  function normDeg(rad) {
+    let d = rad * 180 / Math.PI;
+    d = d % 360;
+    if (d > 180) d -= 360;
+    if (d <= -180) d += 360;
+    return d;
+  }
+
+  /* ============================================================
+   * 11. 交互控制
+   * ============================================================ */
+  const btnPause = document.getElementById('btn-pause');
+  const btnReset = document.getElementById('btn-reset');
+  const btnTrail = document.getElementById('btn-trail');
+  const btnClear = document.getElementById('btn-trailclear');
+
+  function resetDouble() {
+    s = [INIT_TH1, 0, INIT_TH2, 0];
+    trail.length = 0;
+    accumulator = 0;
+    hueAccum = 0;
+    dragging = 0;
+    hoverTarget = 0;
+    dragHistory = [];
+    canvas.classList.remove('grabbing');
+    // 重置即恢复运动，同时同步按钮文案
+    paused = false;
+    btnPause.textContent = '暂停';
+    eRef = null;                       // 重新建立能量基准
+    elDrift.style.color = '';
+    resetClock();
+  }
+
+  btnPause.addEventListener('click', function () {
+    paused = !paused;
+    btnPause.textContent = paused ? '继续' : '暂停';
+    if (!paused) resetClock();
+  });
+
+  btnReset.addEventListener('click', resetDouble);
+
+  btnTrail.addEventListener('click', function () {
+    trailOn = !trailOn;
+    btnTrail.textContent = trailOn ? '拖尾开' : '拖尾关';
+    btnTrail.classList.toggle('active', trailOn);
+    if (!trailOn) trail.length = 0;
+  });
+
+  btnClear.addEventListener('click', function () { trail.length = 0; });
+
+  // 空格暂停
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
+      e.preventDefault();
+      btnPause.click();
+    }
+  });
+
+  /* ============================================================
+   * 12. 参数滑块（L₁ / L₂ 直接生效；g 走平滑过渡）
+   * ============================================================ */
+  const sL1 = document.getElementById('s-l1');
+  const sL2 = document.getElementById('s-l2');
+  const sG  = document.getElementById('s-g');
+  const nL1 = document.getElementById('n-l1');
+  const nL2 = document.getElementById('n-l2');
+  const nG  = document.getElementById('n-g');
+
+  function onL1(save) {
+    L1_PX = parseFloat(sL1.value);
+    nL1.textContent = L1_PX.toFixed(0);
+    eRef = null;
+    fitPivotToScreen();
+    if (save !== false) persist();
+  }
+  function onL2(save) {
+    L2_PX = parseFloat(sL2.value);
+    nL2.textContent = L2_PX.toFixed(0);
+    eRef = null;
+    fitPivotToScreen();
+    if (save !== false) persist();
+  }
+  // 滑块拖 g：直接设定目标值，由物理循环平滑逼近
+  function onG(save) {
+    gTarget = parseFloat(sG.value);
+    nG.textContent = gTarget.toFixed(2);
+    eRef = null;
+    syncBodyHighlight();
+    if (save !== false) persist();
+  }
+
+  sL1.addEventListener('input', function () { onL1(); });
+  sL2.addEventListener('input', function () { onL2(); });
+  sG.addEventListener('input',  function () { onG(); });
+
+  /* ============================================================
+   * 13. 天体预设：点击后平滑过渡重力并同步滑块
+   * ============================================================ */
+  const bodyWrap = document.getElementById('bodies');
+  const pillEls = Array.prototype.slice.call(bodyWrap.querySelectorAll('.pill'));
+
+  function syncBodyHighlight() {
+    const match = nearestBody(gTarget);
+    pillEls.forEach(function (el) {
+      const isOn = el.dataset.body === match;
+      el.classList.toggle('active', isOn);
+      el.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+    });
+  }
+
+  // 设定目标重力（不立即改 G，交给物理循环平滑过渡）
+  function setGravity(target, animate) {
+    gTarget = clamp(target, parseFloat(sG.min), parseFloat(sG.max));
+    // 滑块与标签立刻反映目标值，让用户明确"已切到该场景"
+    sG.value = String(gTarget);
+    nG.textContent = gTarget.toFixed(2);
+    eRef = null;
+    syncBodyHighlight();
+    if (animate === false) G = gTarget;   // 恢复缓存时可选无动画直落
+  }
+
+  bodyWrap.addEventListener('click', function (e) {
+    const btn = e.target.closest ? e.target.closest('.pill') : null;
+    if (!btn) return;
+    const key = btn.dataset.body;
+    if (!BODIES[key]) return;
+    setGravity(BODIES[key].g, true);
+    persist();
+  });
+
+  // 键盘可达性：胶囊按钮本身就是 <button>，回车/空格天然可用
+
+  /* ============================================================
+   * 14. localStorage 持久化
+   * ------------------------------------------------------------
+   * - 参数变更即保存（input 事件触发）
+   * - 页面加载时读取恢复；数据损坏或存储不可用时静默降级
+   * ============================================================ */
+  const STORE_KEY = 'pendulum-mvp.params.v1';
+  let storageOK = true;
+
+  function safeGet() {
+    try { return window.localStorage.getItem(STORE_KEY); }
+    catch (_) { storageOK = false; return null; }   // 隐私模式 / 禁用存储
+  }
+  function safeSet(str) {
+    try { window.localStorage.setItem(STORE_KEY, str); return true; }
+    catch (_) { storageOK = false; return false; }  // 配额满 / 禁用存储
+  }
+
+  function persist() {
+    const data = {
+      l1: L1_PX,
+      l2: L2_PX,
+      g: gTarget,
+      v: 1,
+    };
+    safeSet(JSON.stringify(data));
+  }
+
+  // 读取并校验缓存；返回 true 表示成功恢复了参数
+  function restore() {
+    const raw = safeGet();
+    if (!raw) return false;
+
+    let d;
+    try { d = JSON.parse(raw); } catch (_) { return false; }
+    if (!d || typeof d !== 'object') return false;
+
+    // 逐项校验：必须有限且在滑块量程内，否则丢弃该项
+    const inRange = (v, el) => typeof v === 'number' && Number.isFinite(v)
+                              && v >= parseFloat(el.min) && v <= parseFloat(el.max);
+
+    let applied = false;
+
+    if (inRange(d.l1, sL1)) { L1_PX = d.l1; sL1.value = String(d.l1); nL1.textContent = d.l1.toFixed(0); applied = true; }
+    if (inRange(d.l2, sL2)) { L2_PX = d.l2; sL2.value = String(d.l2); nL2.textContent = d.l2.toFixed(0); applied = true; }
+    if (inRange(d.g,  sG))  { gTarget = d.g; sG.value = String(d.g); nG.textContent = d.g.toFixed(2); applied = true; }
+
+    if (applied) {
+      eRef = null;
+      syncBodyHighlight();
+    }
+    return applied;
+  }
+
+  /* ============================================================
+   * 15. 启动与自适应
+   * ============================================================ */
+  function fitPivotToScreen() {
+    // 底部预留空间随面板高度自适应（移动端面板更高）
+    const isNarrow = W <= 680;
+    const isShort  = H <= 560;
+    let bottomMargin = isNarrow ? 300 : 215;
+    if (isShort) bottomMargin = 150;
+    // 面板实际高度优先，取不到则用估算值
+    const panelEl = document.getElementById('panel');
+    if (panelEl && panelEl.offsetHeight) {
+      bottomMargin = panelEl.offsetHeight + 40;
+    } else if (isNarrow) {
+      bottomMargin = 300;
+    }
+
+    const topLimit = isNarrow ? 56 : 70;
+    const totalLen = L1_PX + L2_PX;
+    const preferred = Math.max(topLimit, H * 0.16);
+    const maxAllowed = H - bottomMargin - totalLen;
+    pivotY = Math.max(topLimit, Math.min(preferred, maxAllowed));
+    pivotX = W / 2;
+  }
+
+  function layout() {
+    resize();
+    fitPivotToScreen();
+    trail.length = 0;
+    resetClock();
+  }
+
+  window.addEventListener('resize', layout);
+  // 移动端旋转屏幕
+  window.addEventListener('orientationchange', function () {
+    setTimeout(layout, 120);
+  });
+
+  // ---- 初始化：先恢复缓存，再建立布局 ----
+  restore();
+  // 无论是否恢复成功，都要让天体按钮的高亮与当前 g 保持一致
+  syncBodyHighlight();
+  layout();
+
+  // 恢复后重新校准悬点（面板高度此时已可测量）
+  fitPivotToScreen();
+
+  updateHUD();
+  hudTick = 0;
+
+  // 存储不可用时给出一次温和提示（不打断使用）
+  if (!storageOK) {
+    const note = document.querySelector('#panel .panel-note');
+    if (note) note.textContent = '当前环境无法保存参数';
+  }
+
+  // 一段时间后淡出拖拽提示
+  setTimeout(function () {
+    const hint = document.getElementById('hint');
+    if (hint) hint.style.opacity = '0';
+  }, 9000);
+
+  requestAnimationFrame(loop);
+})();
+</script>
+
+</body>
+</html>

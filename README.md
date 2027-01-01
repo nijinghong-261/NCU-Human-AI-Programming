@@ -5,8 +5,8 @@
 - **所属专业 / 班级**：材料科学与工程 · 材料科学与工程 261 班
 - **实验日期**：2027-01-01
 - **无菌工作区**：`week05_pendulum_sim/` —— **已就绪**（独立纯净目录，不含实验素材压缩包、PDF 与 IDE 缓存，Git 基线已锁定）
-- **GitHub 作品集主仓库链接**：`https://github.com/<你的GitHub用户名>/NCU-Human-AI-Programming`
-  > ⚠️ 待补：本机未配置 GitHub 远端与凭据，无法代为执行 `git push`。完成推送后请把上面的 `<你的GitHub用户名>` 替换为实际用户名，并填入真实仓库地址。
+- **GitHub 作品集主仓库链接**：`https://github.com/nijinghong-261/NCU-Human-AI-Programming`
+  > ✅ 已完成推送，仓库已同步至 GitHub 个人作品集。
 
 ---
 
@@ -82,13 +82,13 @@
 | 按 `F12` 检查 Console 控制台无红色报错 | ✅ |
 | `README.md` 完整填写「人机协同三反思」与个人信息 | ✅ |
 | 无菌工作区含 ≥ 3 次规范 Commit 记录 | ✅（6 次） |
-| 已执行 `git push` 同步至 GitHub 个人作品集 | ⏳ 待用户配置远端后执行 |
+| 已执行 `git push` 同步至 GitHub 个人作品集 | ✅ 已推送至 https://github.com/nijinghong-261/NCU-Human-AI-Programming |
 | 已将仓库归档打包为标准 Zip 格式 | ✅ `Week05_Lab_5702126020倪菁鸿.zip` |
 
 **推送命令（在 `week05_pendulum_sim/` 目录执行）：**
 
 ```bash
-git remote add origin https://github.com/<你的GitHub用户名>/NCU-Human-AI-Programming.git
+git remote add origin https://github.com/nijinghong-261/NCU-Human-AI-Programming.git
 git branch -M main
 git push -u origin main
 ```
